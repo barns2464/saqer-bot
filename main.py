@@ -1,7 +1,7 @@
 import os, json, asyncio, logging
 from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.types import Message, CallbackQuery, LabeledPrice, InlineKeyboardMarkup, InlineKeyboardButton, ChatPermissions
+from aiogram.types import Message, CallbackQuery, LabeledPrice, InlineKeyboardMarkup, InlineKeyboardButton, ChatPermissions, ChatMemberUpdated
 from aiogram.filters import Command
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
@@ -12,9 +12,15 @@ from threading import Thread
 from pathlib import Path
 from group_store import GroupStore
 
+# ===== الإعدادات الأساسية =====
 logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+
+# إصلاح قراءة التوكن (تنظيف المسافات)
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAFjaI5P_5NKmdTv2t9qsr4LrrSULaJ2_7g").strip()
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
+
+if not BOT_TOKEN:
+    raise ValueError("❌ خطأ: لم يتم العثور على BOT_TOKEN في إعدادات Railway!")
 
 DEVELOPER = "@yemen96"
 WHATSAPP = "777680353"
@@ -29,6 +35,7 @@ def load_json(f):
     if os.path.exists(f):
         with open(f, "r", encoding="utf-8") as file: return json.load(file)
     return {}
+
 def save_json(f, d):
     with open(f, "w", encoding="utf-8") as file: json.dump(d, file, ensure_ascii=False, indent=2)
 
@@ -47,6 +54,7 @@ dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
 
+# ===== الحالات (States) =====
 class S(StatesGroup):
     broadcast = State()
     support = State()
@@ -54,10 +62,10 @@ class S(StatesGroup):
     set_channel = State()
     poll_q = State()
     poll_o = State()
-    panel_group = State()
-    private_msg_uid = State()
-    private_msg_text = State()
+    waiting_group = State()
+    waiting_welcome = State()
 
+# ===== دوال مساعدة =====
 def is_admin(m):
     return m.status in [ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER]
 
@@ -75,6 +83,7 @@ def main_keyboard():
         [InlineKeyboardButton(text="👨‍💻 المطور", url="https://t.me/yemen96")]
     ])
 
+# ===== الأوامر الأساسية =====
 @router.message(Command("start"))
 async def start(m: Message):
     txt = (
@@ -118,27 +127,26 @@ async def id_cmd(m: Message):
 
 # ===== القائمة الرئيسية =====
 @router.callback_query(F.data == "main_panel")
-async def main_panel(c: CallbackQuery):
+async def main_panel(c: CallbackQuery, state: FSMContext):
     txt = "🦅 لوحة تحكم المجموعة\n\nأرسل معرف المجموعة (Group ID) التي تريد التحكم بها.\n\n💡 للحصول على المعرف:\n1. أضف البوت لمجموعتك\n2. أرسل /id في المجموعة\n3. انسخ الرقم وأرسله هنا"
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔙 القائمة الرئيسية", callback_data="back_main")]
     ])
     await c.message.edit_text(txt, reply_markup=kb)
+    await state.set_state(S.waiting_group)
     await c.message.answer("⌨️ الآن أرسل معرف المجموعة (رقم يبدأ بـ -100):")
 
-@router.message(F.text & ~F.text.startswith("/"))
+@router.message(S.waiting_group)
 async def handle_group_id(m: Message, state: FSMContext):
-    s = await state.get_state()
-    if s == "waiting_group_id":
-        try:
-            gid = int(m.text)
-            mem = await get_mem(gid, m.from_user.id)
-            if not mem or not is_admin(mem):
-                await m.answer("⛔ يجب أن تكون مشرفاً في هذه المجموعة!")
-                return
-            await show_group_panel(m, gid, state)
-        except:
-            await m.answer("❌ معرف غير صالح! أرسل رقماً صحيحاً.")
+    try:
+        gid = int(m.text)
+        mem = await get_mem(gid, m.from_user.id)
+        if not mem or not is_admin(mem):
+            await m.answer("⛔ يجب أن تكون مشرفاً في هذه المجموعة!")
+            return
+        await show_group_panel(m, gid, state)
+    except:
+        await m.answer("❌ معرف غير صالح! أرسل رقماً صحيحاً (يبدأ بـ -100).")
 
 async def show_group_panel(m, gid, state):
     await state.update_data(gid=gid)
@@ -168,12 +176,11 @@ async def show_group_panel(m, gid, state):
     ])
     await m.answer(txt, reply_markup=kb)
 
+# ===== إعدادات المجموعة =====
 @router.callback_query(F.data == "gp_welcome")
 async def gp_welcome(c: CallbackQuery, state: FSMContext):
-    data = await state.get_data()
-    gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    data = await state.get_data(); gid = data.get("gid")
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     g = store.get_group_settings(gid)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"{'إيقاف' if g['welcome_enabled'] else 'تفعيل'} الترحيب", callback_data="tog_welcome")],
@@ -191,23 +198,20 @@ async def tog_welcome(c: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "chg_welcome")
 async def chg_welcome(c: CallbackQuery, state: FSMContext):
-    await state.set_state("waiting_welcome_msg")
+    await state.set_state(S.waiting_welcome)
     await c.message.edit_text("📝 أرسل رسالة الترحيب الجديدة:")
 
-@router.message(F.text & ~F.text.startswith("/"))
+@router.message(S.waiting_welcome)
 async def handle_welcome(m: Message, state: FSMContext):
-    s = await state.get_state()
-    if s == "waiting_welcome_msg":
-        data = await state.get_data(); gid = data.get("gid")
-        store.set_group_setting(gid, "welcome_message", m.text)
-        await m.answer("✅ تم حفظ رسالة الترحيب!")
-        await state.clear()
+    data = await state.get_data(); gid = data.get("gid")
+    store.set_group_setting(gid, "welcome_message", m.text)
+    await m.answer("✅ تم حفظ رسالة الترحيب!")
+    await state.clear()
 
 @router.callback_query(F.data == "gp_captcha")
 async def gp_captcha(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     g = store.get_group_settings(gid)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"{'إيقاف' if g['captcha_enabled'] else 'تفعيل'} الكابتشا", callback_data="tog_captcha")],
@@ -225,8 +229,7 @@ async def tog_captcha(c: CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "gp_links")
 async def gp_links(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     g = store.get_group_settings(gid)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"{'إيقاف' if g['links_enabled'] else 'تفعيل'} حذف الروابط", callback_data="tog_links")],
@@ -244,8 +247,7 @@ async def tog_links(c: CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "gp_channel")
 async def gp_channel(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     g = store.get_group_settings(gid)
     ch = g.get("mandatory_channel") or "❌ لا توجد"
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -257,19 +259,17 @@ async def gp_channel(c: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "chg_channel")
 async def chg_channel(c: CallbackQuery, state: FSMContext):
-    await state.set_state("waiting_channel")
+    await state.set_state(S.set_channel)
     await c.message.edit_text("📢 أرسل يوزر القناة (مثال: @MyChannel):")
 
-@router.message(F.text & ~F.text.startswith("/"))
+@router.message(S.set_channel)
 async def handle_channel(m: Message, state: FSMContext):
-    s = await state.get_state()
-    if s == "waiting_channel":
-        data = await state.get_data(); gid = data.get("gid")
-        ch = m.text.strip()
-        if not ch.startswith("@"): ch = "@" + ch
-        store.set_group_setting(gid, "mandatory_channel", ch)
-        await m.answer(f"✅ تم تعيين القناة: {ch}")
-        await state.clear()
+    data = await state.get_data(); gid = data.get("gid")
+    ch = m.text.strip()
+    if not ch.startswith("@"): ch = "@" + ch
+    store.set_group_setting(gid, "mandatory_channel", ch)
+    await m.answer(f"✅ تم تعيين القناة: {ch}")
+    await state.clear()
 
 @router.callback_query(F.data == "rm_channel")
 async def rm_channel(c: CallbackQuery, state: FSMContext):
@@ -281,8 +281,7 @@ async def rm_channel(c: CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "gp_rules")
 async def gp_rules(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     g = store.get_group_settings(gid)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="تغيير القوانين", callback_data="chg_rules")],
@@ -292,23 +291,20 @@ async def gp_rules(c: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "chg_rules")
 async def chg_rules(c: CallbackQuery, state: FSMContext):
-    await state.set_state("waiting_rules")
+    await state.set_state(S.set_rules)
     await c.message.edit_text("📜 أرسل القوانين الجديدة:")
 
-@router.message(F.text & ~F.text.startswith("/"))
+@router.message(S.set_rules)
 async def handle_rules(m: Message, state: FSMContext):
-    s = await state.get_state()
-    if s == "waiting_rules":
-        data = await state.get_data(); gid = data.get("gid")
-        store.set_group_setting(gid, "rules", m.text)
-        await m.answer("✅ تم حفظ القوانين!")
-        await state.clear()
+    data = await state.get_data(); gid = data.get("gid")
+    store.set_group_setting(gid, "rules", m.text)
+    await m.answer("✅ تم حفظ القوانين!")
+    await state.clear()
 
 @router.callback_query(F.data == "gp_warn")
 async def gp_warn(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
-    if not gid:
-        await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
+    if not gid: await c.answer("⚠️ اختر مجموعة أولاً!", show_alert=True); return
     txt = ("⚠️ نظام التحذيرات\n\n"
            "• كل تحذير = /warn بالرد على رسالة\n"
            "• إزالة تحذير = /unwarn بالرد\n"
@@ -321,11 +317,9 @@ async def gp_warn(c: CallbackQuery, state: FSMContext):
 async def back_panel(c: CallbackQuery, state: FSMContext):
     data = await state.get_data(); gid = data.get("gid")
     if gid:
-        class FakeMsg:
-            def __init__(self): self.answer = c.answer
         await show_group_panel(c.message, gid, state)
     else:
-        await main_panel(c)
+        await main_panel(c, state)
 
 @router.callback_query(F.data == "back_main")
 async def back_main(c: CallbackQuery):
@@ -470,7 +464,7 @@ async def support_msg(m: Message, state: FSMContext):
     await m.answer("✅ تم إرسال تذكرتك. سيتم الرد قريباً.")
     await state.clear()
 
-# ===== أوامر المجموعات (تعمل داخل المجموعة) =====
+# ===== أوامر المجموعات =====
 @router.message(Command("warn"))
 async def warn(m: Message):
     if not m.reply_to_message:
@@ -484,7 +478,7 @@ async def warn(m: Message):
     store.increment_stat(m.chat.id, "warnings")
     if cnt >= 3:
         try:
-            await bot.kick_chat_member(m.chat.id, target.id)
+            await bot.ban_chat_member(m.chat.id, target.id)
             await bot.unban_chat_member(m.chat.id, target.id)
             store.increment_stat(m.chat.id, "kicks")
         except: pass
@@ -618,7 +612,7 @@ async def poll_o(m: Message, state: FSMContext):
 
 # ===== كابتشا + قناة إجبارية عند الانضمام =====
 @router.chat_member()
-async def on_join(e: 'ChatMemberUpdated'):
+async def on_join(e: ChatMemberUpdated):
     if not hasattr(e, 'new_chat_member'): return
     cid = e.chat.id; u = e.new_chat_member.user
     if u.is_bot: return
