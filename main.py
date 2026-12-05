@@ -13,8 +13,8 @@ from group_panel import router as group_router
 
 # الإعدادات
 logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
 
 app = Flask(__name__)
 @app.route("/health")
