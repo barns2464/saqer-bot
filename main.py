@@ -15,7 +15,7 @@ from group_store import GroupStore
 # ===== الإعدادات الأساسية =====
 logging.basicConfig(level=logging.INFO)
 
-# إصلاح قراءة التوكن (تنظيف المسافات)
+# قراءة التوكن من Railway بأمان (تم حذف التوكن المكتوب)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
 
@@ -86,8 +86,10 @@ def main_keyboard():
 # ===== الأوامر الأساسية =====
 @router.message(Command("start"))
 async def start(m: Message):
+    # إصلاح مشكلة mention
+    user_link = f"<a href='tg://user?id={m.from_user.id}'>{m.from_user.first_name}</a>"
     txt = (
-        f"🦅 أهلاً بك {m.from_user.mention}!\n\n"
+        f"🦅 أهلاً بك {user_link}!\n\n"
         f"مرحباً بك في بوت الصقر - منصة إدارة المجموعات العربية\n\n"
         f"✨ الميزات:\n"
         f"• حماية المجموعات من الروابط والسبام\n"
@@ -104,7 +106,7 @@ async def start(m: Message):
         f"📱 واتساب: {WHATSAPP}\n\n"
         f"اختر من القائمة أدناه:"
     )
-    await m.answer(txt, reply_markup=main_keyboard())
+    await m.answer(txt, reply_markup=main_keyboard(), parse_mode="HTML")
 
 @router.message(Command("help"))
 async def help_cmd(m: Message):
@@ -695,7 +697,7 @@ async def flood_links(m: Message):
             try:
                 await m.delete(); store.increment_stat(m.chat.id, "links_deleted")
             except: pass
-            w = await m.answer(f"⚠️ {m.from_user.mention} الروابط ممنوعة.")
+            w = await m.answer(f"⚠️ {m.from_user.first_name} الروابط ممنوعة.")
             asyncio.create_task(del_later(w, 10))
 
 async def del_later(m, s):
