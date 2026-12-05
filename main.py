@@ -14,8 +14,8 @@ from group_store import GroupStore
 
 # ===== الإعدادات =====
 logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
 if not BOT_TOKEN: raise ValueError("❌ BOT_TOKEN مفقود!")
 
 app = Flask(__name__)
@@ -27,12 +27,12 @@ def load_json(f):
     if os.path.exists(f):
         with open(f, "r", encoding="utf-8") as file: return json.load(file)
     return {}
+
 def save_json(f, d):
     with open(f, "w", encoding="utf-8") as file: json.dump(d, file, ensure_ascii=False, indent=2)
 
 store = GroupStore(Path("groups.json"))
-users_db = load_json("users.json")
-groups_premium = load_json("groups_premium.json") # حفظ اشتراكات المجموعات
+groups_premium = load_json("groups_premium.json")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
@@ -40,11 +40,10 @@ router = Router()
 dp.include_router(router)
 
 class S(StatesGroup):
-    ads_content = State()
-    support = State()
     set_rules = State()
     payment_proof = State()
 
+# ===== دوال مساعدة =====
 def is_admin(m):
     return m.status in [ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER]
 
@@ -52,15 +51,10 @@ async def get_mem(cid, uid):
     try: return await bot.get_chat_member(cid, uid)
     except: return None
 
-# ===== التحقق من حالة الاشتراك =====
 def get_group_sub(gid):
     gid = str(gid)
     if gid not in groups_premium:
-        # تفعيل التجربة المجانية 3 أيام لأول مرة
-        groups_premium[gid] = {
-            "type": "trial",
-            "expire": (datetime.now() + timedelta(days=3)).timestamp()
-        }
+        groups_premium[gid] = {"type": "trial", "expire": (datetime.now() + timedelta(days=3)).timestamp()}
         save_json("groups_premium.json", groups_premium)
     return groups_premium[gid]
 
@@ -68,51 +62,63 @@ def is_premium(gid):
     sub = get_group_sub(gid)
     return datetime.now().timestamp() < sub["expire"]
 
-# ===== القائمة الرئيسية =====
-def main_keyboard():
+# ===== لوحة التحكم الرئيسية للمشرف =====
+def admin_main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🦅 لوحة تحكم المجموعات", callback_data="panel_groups"),
-         InlineKeyboardButton(text="📢 الإعلانات", callback_data="panel_ads")],
-        [InlineKeyboardButton(text="📊 الإحصائيات", callback_data="panel_stats"),
-         InlineKeyboardButton(text="🛡️ الحماية والقوانين", callback_data="panel_protection")],
-        [InlineKeyboardButton(text="🕋 مواقيت الصلاة", callback_data="panel_prayer"),
-         InlineKeyboardButton(text="🎮 الألعاب", callback_data="panel_games")],
+        [InlineKeyboardButton(text="🦅 إدارة مجموعاتي", callback_data="list_groups")],
+        [InlineKeyboardButton(text="📢 الإعلانات والبث", callback_data="panel_ads"),
+         InlineKeyboardButton(text="📊 الإحصائيات", callback_data="panel_stats")],
         [InlineKeyboardButton(text="👨‍💻 المطور", url="https://t.me/yemen96")]
     ])
 
 @router.message(CommandStart())
 async def start(m: Message):
-    txt = f"🦅 أهلاً بك {m.from_user.first_name}!\n\nاختر القسم أدناه:"
-    await m.answer(txt, reply_markup=main_keyboard())
+    # اللوحة الرئيسية التي تظهر للمشرف في الخاص
+    txt = (
+        f"🦅 **مرحباً بك في لوحة تحكم المشرف**\n\n"
+        f"أهلاً {m.from_user.first_name}!\n"
+        f"من هنا يمكنك إدارة مجموعاتك، تفعيل الحماية، وترقية الاشتراك.\n\n"
+        f"اختر القسم أدناه:"
+    )
+    await m.answer(txt, reply_markup=admin_main_keyboard(), parse_mode="Markdown")
 
 @router.callback_query(F.data == "back_main")
 async def back_main(c: CallbackQuery):
-    await c.message.edit_text("🦅 القائمة الرئيسية:", reply_markup=main_keyboard())
+    await c.message.edit_text("🦅 **لوحة تحكم المشرف:**", reply_markup=admin_main_keyboard(), parse_mode="Markdown")
 
-# ===== لوحة تحكم المجموعات =====
-@router.callback_query(F.data == "panel_groups")
-async def groups_panel(c: CallbackQuery):
+# ===== قائمة المجموعات (تلقائية) =====
+@router.callback_query(F.data == "list_groups")
+async def list_groups(c: CallbackQuery):
     groups = store.list_groups()
     if not groups:
-        await c.message.edit_text("⚠️ أضف البوت لمجموعتك أولاً!", 
+        await c.message.edit_text("⚠️ أضف البوت لمجموعتك أولاً كمسؤول، ثم عد هنا.", 
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")]]))
         return
 
     kb = []
+    # عرض المجموعات التي المستخدم مشرف فيها
     for gid in groups.keys():
-        kb.append([InlineKeyboardButton(text=f"👥 مجموعة {gid}", callback_data=f"mng_{gid}")])
+        mem = await get_mem(int(gid), c.from_user.id)
+        if mem and is_admin(mem):
+            kb.append([InlineKeyboardButton(text=f"👥 إدارة المجموعة {gid}", callback_data=f"mng_{gid}")])
+    
     kb.append([InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")])
-    await c.message.edit_text("🦅 اختر المجموعة:", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
+    
+    if len(kb) == 1:
+        await c.message.edit_text("⚠️ أنت لست مشرفاً في أي مجموعة مسجلة.", 
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")]]))
+    else:
+        await c.message.edit_text("🦅 اختر المجموعة التي تريد إدارتها:", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
 
+# ===== إدارة المجموعة المحددة =====
 @router.callback_query(F.data.startswith("mng_"))
 async def manage_group(c: CallbackQuery):
     gid = int(c.data.split("_")[1])
     
-    # التحقق من أن المستخدم مشرف في هذه المجموعة
+    # التحقق من الإشراف
     mem = await get_mem(gid, c.from_user.id)
     if not mem or not is_admin(mem):
-        await c.answer("⛔ عذراً، أنت لست مشرفاً في هذه المجموعة!", show_alert=True)
-        return
+        await c.answer("⛔ لست مشرفاً هنا!", show_alert=True); return
 
     g = store.get_group_settings(gid)
     sub = get_group_sub(gid)
@@ -122,13 +128,12 @@ async def manage_group(c: CallbackQuery):
     if not is_prem: status = "🔴 منتهي"
 
     txt = (
-        f"🦅 **إدارة المجموعة {gid}**\n"
-        f"👤 المشرف: {c.from_user.first_name}\n\n"
+        f"🦅 **إدارة المجموعة {gid}**\n\n"
         f"💳 **حالة الاشتراك:** {status}\n"
         f"📅 ينتهي في: {datetime.fromtimestamp(sub['expire']).strftime('%Y-%m-%d')}\n\n"
         f"⚙️ **الإعدادات:**\n"
         f"👋 ترحيب: {'✅' if g['welcome_enabled'] else '❌'}\n"
-        f"🔗 روابط: {'✅' if g['links_enabled'] else '❌'}\n"
+        f"🔗 حذف روابط: {'✅' if g['links_enabled'] else '❌'}\n"
     )
     
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -136,32 +141,28 @@ async def manage_group(c: CallbackQuery):
         [InlineKeyboardButton(text="👋 الترحيب", callback_data=f"tog_welcome_{gid}"),
          InlineKeyboardButton(text="🔗 الروابط", callback_data=f"tog_links_{gid}")],
         [InlineKeyboardButton(text="📜 القوانين", callback_data=f"set_rules_{gid}"),
-         InlineKeyboardButton(text="🔙 رجوع", callback_data="panel_groups")]
+         InlineKeyboardButton(text="🔙 رجوع", callback_data="list_groups")]
     ])
     await c.message.edit_text(txt, reply_markup=kb, parse_mode="Markdown")
 
-# ===== ترقية الاشتراك (نظام الدفع) =====
+# ===== ترقية الاشتراك (دفع) =====
 @router.callback_query(F.data.startswith("upg_"))
 async def upgrade(c: CallbackQuery):
     gid = int(c.data.split("_")[1])
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⭐ نجوم تيليجرام", callback_data=f"pay_tg_{gid}")],
-        [InlineKeyboardButton(text="💵 محافظ إلكترونية", callback_data=f"pay_ew_{gid}")],
+        [InlineKeyboardButton(text="⭐ دفع بنجوم تيليجرام (فوري)", callback_data=f"pay_tg_{gid}")],
+        [InlineKeyboardButton(text="💵 دفع عبر محفظة (تحويل يدوي)", callback_data=f"pay_ew_{gid}")],
         [InlineKeyboardButton(text="🔙 رجوع", callback_data=f"mng_{gid}")]
     ])
-    await c.message.edit_text("💳 **اختر طريقة الدفع**\n\n• الاشتراك الشهري: 500 نجمة (أو 5$)\n• يفتح جميع الميزات (حماية متقدمة، إعلانات، ألعاب، إلخ)", reply_markup=kb)
+    await c.message.edit_text("💳 **اختر طريقة الدفع**\n\n• الاشتراك الشهري: 500 نجمة (أو 5$)\n• يفتح جميع الميزات المتقدمة.", reply_markup=kb)
 
 @router.callback_query(F.data.startswith("pay_tg_"))
 async def pay_tg(c: CallbackQuery):
     gid = int(c.data.split("_")[2])
     await bot.send_invoice(
-        chat_id=c.message.chat.id,
-        title=f"اشتراك شهر - مجموعة {gid}",
-        description="ترقية المجموعة لباقة Premium لمدة 30 يوماً",
-        payload=f"prem_group_{gid}",
-        provider_token="", # اتركه فارغاً لاستخدام نجوم تيليجرام
-        currency="XTR",
-        prices=[LabeledPrice(label="اشتراك", amount=500)]
+        chat_id=c.message.chat.id, title=f"اشتراك شهر - مجموعة {gid}",
+        description="تفعيل باقة Premium لمدة 30 يوماً", payload=f"prem_group_{gid}",
+        provider_token="", currency="XTR", prices=[LabeledPrice(label="اشتراك", amount=500)]
     )
 
 @router.message(F.successful_payment)
@@ -171,88 +172,75 @@ async def on_pay(m: Message):
         gid = parts[2]
         groups_premium[gid] = {"type": "premium", "expire": (datetime.now() + timedelta(days=30)).timestamp()}
         save_json("groups_premium.json", groups_premium)
-        await m.answer(f"🎉 **تم ترقية المجموعة {gid} بنجاح!**\n\nاستمتع بجميع الميزات.")
+        await m.answer(f"🎉 **تم ترقية المجموعة بنجاح!**")
 
 @router.callback_query(F.data.startswith("pay_ew_"))
 async def pay_ew(c: CallbackQuery, state: FSMContext):
     gid = int(c.data.split("_")[2])
     await state.update_data(gid=gid)
     await state.set_state(S.payment_proof)
-    
     txt = (
-        "💵 **الدفع عبر المحافظ الإلكترونية**\n\n"
-        "يرجى تحويل 5$ إلى أحد الحسابات التالية:\n\n"
-        "📱 **جيب (Jaib):** 777123456\n"
-        "📱 **الكريمي (Alkuraimi):** 123456789\n"
-        "📱 **سوي (Swi):** 777123456\n\n"
-        "بعد التحويل، **أرسل صورة الإيصال هنا**، وسيتم تفعيل الاشتراك خلال دقائق."
+        "💵 **الدفع عبر المحافظ**\n\n"
+        "حول 5$ إلى:\n📱 جيب: 777123456\n\n"
+        "بعد التحويل، **أرسل صورة الإيصال هنا**."
     )
     await c.message.edit_text(txt, parse_mode="Markdown")
 
 @router.message(S.payment_proof, F.photo)
 async def receive_proof(m: Message, state: FSMContext):
-    data = await state.get_data()
-    gid = data.get("gid")
-    await state.clear()
-    
-    # إرسال الإيصال للمطور
+    data = await state.get_data(); gid = data.get("gid"); await state.clear()
     try:
-        await bot.send_photo(ADMIN_ID, m.photo[-1].file_id, 
-            caption=f"💵 إيصال جديد لترقية مجموعة!\n🆔 المجموعة: {gid}\n👤 المشرف: {m.from_user.first_name}")
-        await m.answer("✅ تم استلام الإيصال! سيتم تفعيل الاشتراك خلال دقائق.")
-    except:
-        await m.answer("❌ حدث خطأ، تواصل مع المطور مباشرة.")
+        await bot.send_photo(ADMIN_ID, m.photo[-1].file_id, caption=f"💵 إيصال لترقية مجموعة {gid}\n👤 المشرف: {m.from_user.first_name}")
+        await m.answer("✅ تم استلام الإيصال! سيتم التفعيل قريباً.")
+    except: await m.answer("❌ حدث خطأ.")
 
-# ===== الميزات (محمية بالاشتراك) =====
+# ===== أزرار التفعيل (محمية بنظام الاشتراك) =====
 @router.callback_query(F.data.startswith("tog_welcome_"))
 async def tog_welcome(c: CallbackQuery):
     gid = int(c.data.split("_")[2])
     if not is_premium(gid):
-        await c.answer("⛔ هذه الميزة متاحة فقط للباقة المدفوعة! يرجى الترقية.", show_alert=True)
-        return
+        await c.answer("⛔ هذه الميزة للمشتركين فقط! يرجى الترقية.", show_alert=True); return
     g = store.get_group_settings(gid)
     store.set_group_setting(gid, "welcome_enabled", not g['welcome_enabled'])
-    await c.answer("✅ تم التغيير")
-    await manage_group(c)
+    await c.answer("✅ تم التغيير"); await manage_group(c)
 
 @router.callback_query(F.data.startswith("tog_links_"))
 async def tog_links(c: CallbackQuery):
     gid = int(c.data.split("_")[2])
     if not is_premium(gid):
-        await c.answer("⛔ هذه الميزة متاحة فقط للباقة المدفوعة! يرجى الترقية.", show_alert=True)
-        return
+        await c.answer("⛔ هذه الميزة للمشتركين فقط! يرجى الترقية.", show_alert=True); return
     g = store.get_group_settings(gid)
     store.set_group_setting(gid, "links_enabled", not g['links_enabled'])
-    await c.answer("✅ تم التغيير")
-    await manage_group(c)
+    await c.answer("✅ تم التغيير"); await manage_group(c)
 
-# ===== إدارة ميزات المجموعة =====
 @router.callback_query(F.data.startswith("set_rules_"))
 async def set_rules_prompt(c: CallbackQuery, state: FSMContext):
     gid = int(c.data.split("_")[2])
     if not is_premium(gid):
         await c.answer("⛔ للمشتركين فقط!", show_alert=True); return
-    await state.update_data(gid=gid)
-    await state.set_state(S.set_rules)
+    await state.update_data(gid=gid); await state.set_state(S.set_rules)
     await c.message.edit_text("📜 أرسل القوانين الجديدة:")
 
 @router.message(S.set_rules)
 async def save_rules(m: Message, state: FSMContext):
-    data = await state.get_data()
-    gid = data.get("gid")
+    data = await state.get_data(); gid = data.get("gid")
     store.set_group_setting(gid, "rules", m.text)
-    await m.answer("✅ تم حفظ القوانين!")
-    await state.clear()
+    await m.answer("✅ تم حفظ القوانين!"); await state.clear()
 
-# ===== أقسام أخرى (قيد التطوير) =====
-@router.callback_query(F.data.in_(["panel_ads", "panel_stats", "panel_protection", "panel_prayer", "panel_games"]))
-async def other_sections(c: CallbackQuery):
-    await c.message.edit_text("🚧 هذا القسم قيد التطوير، وسيتم إضافته قريباً جداً!", 
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")]]))
+# ===== الإعلانات (للمالك فقط) =====
+@router.callback_query(F.data == "panel_ads")
+async def panel_ads(c: CallbackQuery):
+    if c.from_user.id != ADMIN_ID:
+        await c.answer("⛔ للمالك فقط!", show_alert=True); return
+    await c.message.edit_text("📢 قسم الإعلانات (قريباً)", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")]]))
 
-# ===== تشغيل البوت =====
+@router.callback_query(F.data == "panel_stats")
+async def panel_stats(c: CallbackQuery):
+    await c.message.edit_text("📊 قسم الإحصائيات (قريباً)", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="back_main")]]))
+
+# ===== تشغيل =====
 async def main():
-    logging.info("🦅 بدء بوت الصقر...")
+    logging.info("🦅 بدء البوت...")
     Thread(target=run_flask, daemon=True).start()
     await dp.start_polling(bot)
 
