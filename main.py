@@ -16,7 +16,7 @@ from group_store import GroupStore
 logging.basicConfig(level=logging.INFO)
 
 # إصلاح قراءة التوكن (تنظيف المسافات)
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAFjaI5P_5NKmdTv2t9qsr4LrrSULaJ2_7g").strip()
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
 
 if not BOT_TOKEN:
