@@ -12,8 +12,10 @@ from admin_panel import router as admin_router, owner_keyboard
 from group_panel import router as group_router, admin_keyboard
 
 logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "799886198"))
+
+# قراءة التوكن من Railway بأمان (لم نعد نكتبه في الكود)
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 if not BOT_TOKEN: raise ValueError("❌ BOT_TOKEN مفقود!")
 
@@ -39,6 +41,11 @@ dp.include_router(group_router)
 
 @dp.message(CommandStart())
 async def start(m: Message):
+    # 🛑 إصلاح المشكلة: منع عمل لوحة التحكم في المجموعات
+    if m.chat.type != "private":
+        await m.answer("عذراً، لوحة التحكم تعمل فقط في الخاص. يرجى مراسلة البوت هنا للتحكم: @SaqerAdminBot")
+        return
+
     # حفظ المستخدم في ملف JSON لضمان عمل الإحصائيات
     users = load_json("users.json")
     uid = str(m.from_user.id)
@@ -46,7 +53,7 @@ async def start(m: Message):
         users[uid] = {"name": m.from_user.first_name, "join_date": str(datetime.now())}
         save_json("users.json", users)
 
-    # توجيه المستخدم حسب رتبته
+    # توجيه المستخدم حسب رتبته (خاص)
     if m.from_user.id == ADMIN_ID:
         txt = "👑 **مرحباً بك أيها المطور**\n\nهذه لوحة التحكم الخاصة بك للسيطرة على البوت بالكامل."
         await m.answer(txt, reply_markup=owner_keyboard(), parse_mode="Markdown")
