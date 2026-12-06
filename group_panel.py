@@ -55,7 +55,6 @@ async def manage_group(c: CallbackQuery):
         f"⚙️ **الإعدادات:**\n"
         f"👋 الترحيب: {'✅' if g['welcome_enabled'] else '❌'}\n"
         f"🔗 حذف الروابط: {'✅' if g['links_enabled'] else '❌'}\n"
-        f"📜 القوانين: {'✅' if g.get('rules') else '❌'}\n"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="👋 الترحيب", callback_data=f"tog_welcome_{gid}"),
