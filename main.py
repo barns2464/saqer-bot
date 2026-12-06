@@ -7,12 +7,9 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from flask import Flask
 from threading import Thread
 
-# استدعاء اللوحات
+# استدعاء اللوحات المنفصلة
 from admin_panel import router as admin_router, owner_keyboard
 from group_panel import router as group_router, admin_keyboard
-
-# استدعاء قاعدة البيانات
-from database import db  # سنفترض أنك أنشأت هذا الملف بناءً على اقتراحك
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9190770618:AAG9KxQsmbM2u9iROxStqdpQ8hlhHBg-0EY").strip()
@@ -25,6 +22,14 @@ app = Flask(__name__)
 def health(): return {"status": "ok"}
 def run_flask(): app.run(host="0.0.0.0", port=8080)
 
+def load_json(f):
+    if os.path.exists(f):
+        with open(f, "r", encoding="utf-8") as file: return json.load(file)
+    return {}
+
+def save_json(f, d):
+    with open(f, "w", encoding="utf-8") as file: json.dump(d, file, ensure_ascii=False, indent=2)
+
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
 
@@ -34,8 +39,12 @@ dp.include_router(group_router)
 
 @dp.message(CommandStart())
 async def start(m: Message):
-    # تسجيل المستخدم في قاعدة البيانات
-    db.add_user(m.from_user.id, m.from_user.first_name, m.from_user.username)
+    # حفظ المستخدم في ملف JSON لضمان عمل الإحصائيات
+    users = load_json("users.json")
+    uid = str(m.from_user.id)
+    if uid not in users:
+        users[uid] = {"name": m.from_user.first_name, "join_date": str(datetime.now())}
+        save_json("users.json", users)
 
     # توجيه المستخدم حسب رتبته
     if m.from_user.id == ADMIN_ID:
@@ -46,7 +55,7 @@ async def start(m: Message):
         await m.answer(txt, reply_markup=admin_keyboard(), parse_mode="Markdown")
 
 async def main():
-    logging.info("🦅 بدء بوت الصقر...")
+    logging.info("🦅 بدء البوت...")
     Thread(target=run_flask, daemon=True).start()
     await dp.start_polling(bot)
 
