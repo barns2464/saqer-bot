@@ -43,9 +43,12 @@ async def own_ads(c: CallbackQuery, state: FSMContext):
 async def do_bcast(m: Message, state: FSMContext):
     await state.clear()
     await m.answer("⏳ جاري البث لجميع المستخدمين...")
+    # هنا سنستخدم ملف broadcast.py الذي أنشأته لاحقاً
     try:
-        users = json.load(open("users.json", encoding="utf-8"))
+        from database import db
+        users = db.get_all_users()
     except: users = {}
+    
     sent, fail = 0, 0
     for uid in users.keys():
         try:
@@ -57,32 +60,21 @@ async def do_bcast(m: Message, state: FSMContext):
 @router.callback_query(F.data == "own_stats")
 async def own_stats(c: CallbackQuery):
     if c.from_user.id != ADMIN_ID: return
-    try: users = len(json.load(open("users.json", encoding="utf-8")))
-    except: users = 0
-    try: groups = len(json.load(open("groups.json", encoding="utf-8")))
-    except: groups = 0
-    
+    try:
+        from database import db
+        stats = db.get_stats()
+    except: stats = {"users": 0, "groups": 0}
+
     txt = (
         "📊 **إحصائيات البوت العامة**\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        f"👥 **المستخدمين:** `{users}`\n"
-        f"📁 **المجموعات:** `{groups}`\n"
+        f"👥 **المستخدمين:** `{stats.get('users', 0)}`\n"
+        f"📁 **المجموعات:** `{stats.get('groups', 0)}`\n"
         f"⚡ **الحالة:** يعمل 24/7\n"
     )
     await c.message.edit_text(txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="owner_main")]]), parse_mode="Markdown")
 
-@router.callback_query(F.data == "own_groups")
-async def own_groups(c: CallbackQuery):
-    if c.from_user.id != ADMIN_ID: return
-    try: groups = json.load(open("groups.json", encoding="utf-8"))
-    except: groups = {}
-    txt = "👥 **المجموعات المسجلة**\n━━━━━━━━━━━━━━━━━━\n\n"
-    if not groups: txt += "لا توجد مجموعات."
-    else:
-        for gid in list(groups.keys())[:20]: txt += f"🆔 `{gid}`\n"
-    await c.message.edit_text(txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="owner_main")]]), parse_mode="Markdown")
-
-@router.callback_query(F.data.in_(["own_premium", "own_settings"]))
+@router.callback_query(F.data.in_(["own_premium", "own_groups", "own_settings"]))
 async def own_placeholder(c: CallbackQuery):
     if c.from_user.id != ADMIN_ID: return
-    await c.answer("🚧 هذا القسم قيد التطوير في التحديث القادم!", show_alert=True)
+    await c.answer("🚧 هذا القسم قيد التطوير، سيتم ربطه بملف database.py قريباً!", show_alert=True)
