@@ -1,80 +1,352 @@
-import os, json, asyncio
-from aiogram import Router, F
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
+"""
+Saqer Bot Owner Control Panel
+Developed by Abu Waad - Haitham Saleh Sarhan
+"""
 
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+from aiogram import Router, F
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton
+)
+
+from settings import ADMIN_ID
+from analytics import stats_text
+from backup import create_backup
+
 router = Router()
 
-class AdminStates(StatesGroup):
-    bcast_content = State()
+# ==========================================
+# Check Owner
+# ==========================================
+
+def is_owner(user_id):
+
+    return int(user_id) == int(
+        ADMIN_ID
+    )
+
+# ==========================================
+# Owner Keyboard
+# ==========================================
 
 def owner_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📢 الإعلانات والبث", callback_data="own_ads"),
-         InlineKeyboardButton(text="📊 الإحصائيات", callback_data="own_stats")],
-        [InlineKeyboardButton(text="💎 إدارة الاشتراكات", callback_data="own_premium"),
-         InlineKeyboardButton(text="👥 المجموعات المسجلة", callback_data="own_groups")],
-        [InlineKeyboardButton(text="⚙️ إعدادات البوت", callback_data="own_settings")]
-    ])
 
-@router.callback_query(F.data == "owner_main")
-async def owner_main(c: CallbackQuery):
-    if c.from_user.id != ADMIN_ID: return
-    txt = (
-        "👑 **لوحة تحكم المطور**\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "مرحباً بك أيها المطور. من هنا يمكنك التحكم الكامل بالبوت:\n\n"
-        "📢 **الإعلانات:** بث رسائل لجميع المستخدمين.\n"
-        "📊 **الإحصائيات:** متابعة نمو البوت.\n"
-        "💎 **الاشتراكات:** إدارة اشتراكات المشرفين.\n\n"
-        "👇 *اختر القسم الذي تريد إدارته:*"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+
+            [
+                InlineKeyboardButton(
+                    text="📊 الإحصائيات",
+                    callback_data="owner_stats"
+                ),
+                InlineKeyboardButton(
+                    text="📢 البث",
+                    callback_data="owner_broadcast"
+                )
+            ],
+
+            [
+                InlineKeyboardButton(
+                    text="👥 المجموعات",
+                    callback_data="owner_groups"
+                ),
+                InlineKeyboardButton(
+                    text="👤 المستخدمون",
+                    callback_data="owner_users"
+                )
+            ],
+
+            [
+                InlineKeyboardButton(
+                    text="💎 البريميوم",
+                    callback_data="owner_premium"
+                ),
+                InlineKeyboardButton(
+                    text="💾 النسخ الاحتياطي",
+                    callback_data="owner_backup"
+                )
+            ],
+
+            [
+                InlineKeyboardButton(
+                    text="⚙️ الإعدادات",
+                    callback_data="owner_settings"
+                ),
+                InlineKeyboardButton(
+                    text="📝 السجلات",
+                    callback_data="owner_logs"
+                )
+            ]
+        ]
     )
-    await c.message.edit_text(txt, reply_markup=owner_keyboard(), parse_mode="Markdown")
 
-@router.callback_query(F.data == "own_ads")
-async def own_ads(c: CallbackQuery, state: FSMContext):
-    if c.from_user.id != ADMIN_ID: return
-    await state.set_state(AdminStates.bcast_content)
-    await c.message.edit_text("📢 **بث شامل**\n\nأرسل الآن الرسالة (نص، صورة، فيديو) لبثها لجميع المستخدمين:")
+# ==========================================
+# Main Panel
+# ==========================================
 
-@router.message(AdminStates.bcast_content)
-async def do_bcast(m: Message, state: FSMContext):
-    await state.clear()
-    await m.answer("⏳ جاري البث لجميع المستخدمين...")
-    try:
-        users = json.load(open("users.json", encoding="utf-8"))
-    except: users = {}
-    
-    sent, fail = 0, 0
-    for uid in users.keys():
-        try:
-            await m.copy_to(int(uid)); sent += 1
-            await asyncio.sleep(0.05)
-        except: fail += 1
-    await m.answer(f"✅ **اكتمل البث**\n\nنجح: {sent}\nفشل: {fail}")
+@router.callback_query(
+    F.data == "owner_main"
+)
+async def owner_main(
+    c: CallbackQuery
+):
 
-@router.callback_query(F.data == "own_stats")
-async def own_stats(c: CallbackQuery):
-    if c.from_user.id != ADMIN_ID: return
-    try:
-        users = len(json.load(open("users.json", encoding="utf-8")))
-    except: users = 0
-    try:
-        groups = len(json.load(open("groups.json", encoding="utf-8")))
-    except: groups = 0
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
 
-    txt = (
-        "📊 **إحصائيات البوت العامة**\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        f"👥 **المستخدمين:** `{users}`\n"
-        f"📁 **المجموعات:** `{groups}`\n"
-        f"⚡ **الحالة:** يعمل 24/7\n"
+    await c.message.edit_text(
+        "👑 لوحة تحكم المطور\n\nاختر القسم المطلوب:",
+        reply_markup=owner_keyboard()
     )
-    await c.message.edit_text(txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 رجوع", callback_data="owner_main")]]), parse_mode="Markdown")
 
-@router.callback_query(F.data.in_(["own_premium", "own_settings"]))
-async def own_placeholder(c: CallbackQuery):
-    if c.from_user.id != ADMIN_ID: return
-    await c.answer("🚧 هذا القسم قيد التطوير في التحديث القادم!", show_alert=True)
+# ==========================================
+# Statistics
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_stats"
+)
+async def owner_stats(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        stats_text(),
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Users
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_users"
+)
+async def owner_users(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "👤 إدارة المستخدمين\n\n"
+        "سيتم تطوير هذا القسم لاحقاً.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Groups
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_groups"
+)
+async def owner_groups(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "👥 إدارة المجموعات\n\n"
+        "سيتم عرض المجموعات المسجلة هنا.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Premium
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_premium"
+)
+async def owner_premium(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "💎 إدارة البريميوم\n\n"
+        "إدارة اشتراكات المجموعات.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Backup
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_backup"
+)
+async def owner_backup(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    result = create_backup()
+
+    await c.message.edit_text(
+        f"💾 تم إنشاء نسخة احتياطية\n\n"
+        f"📁 {result['backup_dir']}\n"
+        f"📄 الملفات: {result['files']}",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Broadcast
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_broadcast"
+)
+async def owner_broadcast(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "📢 نظام البث\n\n"
+        "سيتم ربط البث الكامل في التحديث القادم.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Logs
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_logs"
+)
+async def owner_logs(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "📝 سجل العمليات\n\n"
+        "سيتم عرض آخر الأنشطة هنا.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
+
+# ==========================================
+# Settings
+# ==========================================
+
+@router.callback_query(
+    F.data == "owner_settings"
+)
+async def owner_settings(
+    c: CallbackQuery
+):
+
+    if not is_owner(
+        c.from_user.id
+    ):
+        return
+
+    await c.message.edit_text(
+        "⚙️ إعدادات البوت",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔙 رجوع",
+                        callback_data="owner_main"
+                    )
+                ]
+            ]
+        )
+    )
